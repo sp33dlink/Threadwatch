@@ -16,6 +16,7 @@
 //   * logs when devices go offline / come back online
 //   * records battery % of every battery device for runtime estimates (never pruned; after a confirmed
 //     battery change the old battery's history is replaced by a one-line summary of its drain rate)
+//   * runs the automations made in the viewer's Automations tab (automations.mjs)
 //
 // Options (flags or environment variables):
 //   --port 5581            PORT
@@ -45,6 +46,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createAutomations } from "./automations.mjs";
 
 process.removeAllListeners("warning"); // silence the sqlite "experimental" note on older Node
 const { DatabaseSync } = await import("node:sqlite");
@@ -134,6 +136,7 @@ if (DEMO) {
   process.on("exit", () => demoProc?.kill());
 }
 const shutdown = () => {
+  try { autos.close(); } catch {}
   if (matterProc) matterProc.kill("SIGINT");
   if (demoProc) demoProc.kill();
   if (demoDb) for (const f of [demoDb, demoDb + "-wal", demoDb + "-shm"]) try { fs.rmSync(f); } catch {}
@@ -164,7 +167,13 @@ const MIGRATIONS = [
     );
     CREATE INDEX IF NOT EXISTS battery_changes_series_ts ON battery_changes(series, ts);
   `),
-  // 3 — example for the future:  db => db.exec(`ALTER TABLE events ADD COLUMN source TEXT`),
+  // 3 — automations (Automations tab) and the log of their runs (the last 30 per automation)
+  db => db.exec(`
+    CREATE TABLE IF NOT EXISTS automations (id TEXT PRIMARY KEY, pos INTEGER NOT NULL, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS automation_runs (ts INTEGER NOT NULL, id TEXT NOT NULL, ok INTEGER NOT NULL, detail TEXT);
+    CREATE INDEX IF NOT EXISTS automation_runs_id_ts ON automation_runs(id, ts);
+  `),
+  // 4 — example for the future:  db => db.exec(`ALTER TABLE events ADD COLUMN source TEXT`),
 ];
 // Same idea for the settings JSON (rooms, groups, names …): bump config.schema with a step per change.
 const CONFIG_MIGRATIONS = [
@@ -280,18 +289,39 @@ function recordAllTracked() {
   for (const s of tracked()) { const v = currentValue(s); if (v !== undefined) record(s, v); }
   for (const [k, n] of nodes) for (const [p, v] of Object.entries(n.attributes || {})) if (isBattery(`${k}/${p}`) && v != null) record(`${k}/${p}`, v);
 }
+/* ---------- automations (automations.mjs) ---------- */
+const autos = createAutomations({
+  db, nodes, call, log,
+  timeoutS: k => Number(config.nodeTimeout?.[k]) || Number(config.cmdTimeout) || 5,   // like the page's actions
+  groups: () => Array.isArray(config.groups) ? config.groups : [],
+  nodeLabel: k => config.aliases?.[k] || (n => { const l = n?.attributes?.["0/40/5"]; return l && String(l).trim() ? String(l).trim() : n?.attributes?.["0/40/3"]; })(nodes.get(k)),
+});
+autos.load();
 // housekeeping
 // Rolling window: anything older than keepDays is deleted (battery % excluded — runtime estimates use all of it).
 const prune = () => {
   const cut = Date.now() - keepDays() * 864e5;
   const a = db.prepare("DELETE FROM samples WHERE ts < ? AND series NOT LIKE '%/47/12'").run(cut).changes;
   const b = db.prepare("DELETE FROM events WHERE ts < ?").run(cut).changes;
+  db.prepare("DELETE FROM automation_runs WHERE ts < ?").run(cut);
   if (a || b) log(`pruned ${a} samples and ${b} log entries older than ${keepDays()} days`);
 };
 prune(); setInterval(prune, 6 * 3600 * 1000);
 
 /* ---------- connection to the Matter server ---------- */
 let ws = null, wsOk = false, msgId = 0, retry = 1000, reconnectTimer = null;
+// Commands sent by automations: message_id "a-<n>" → its promise, settled by the answer (or a timeout)
+const calls = new Map();
+function call(command, args, ms = 10000) {
+  return new Promise((resolve, reject) => {
+    if (!ws || !wsOk || ws.readyState !== 1) return reject(new Error("not connected to the Matter server"));
+    const id = "a-" + (++msgId);
+    const t = setTimeout(() => { calls.delete(id); reject(new Error("timeout")); }, ms);
+    calls.set(id, { resolve: v => { clearTimeout(t); resolve(v); }, reject: e => { clearTimeout(t); reject(e); } });
+    ws.send(JSON.stringify({ message_id: id, command, args }, (k, v) => typeof v === "bigint" ? v.toString() : v));
+  });
+}
+const failCalls = why => { for (const [id, c] of calls) { calls.delete(id); c.reject(new Error(why)); } };
 // Events of a socket that was replaced (after a switch) are ignored, so a late close can't disturb the new one.
 function connectMatter() {
   const sock = ws = new WebSocket(MATTER_WS);
@@ -303,6 +333,11 @@ function connectMatter() {
   ws.onmessage = ev => {
     if (ws !== sock) return;
     let m; try { m = parseJSON(String(ev.data)); } catch { return; }
+    if (typeof m.message_id === "string" && calls.has(m.message_id)) {
+      const c = calls.get(m.message_id); calls.delete(m.message_id);
+      if ("error_code" in m) c.reject(new Error(m.details || m.reason || "error " + m.error_code)); else c.resolve(m.result);
+      return;
+    }
     if (typeof m.message_id === "string" && m.message_id.startsWith("start-") && Array.isArray(m.result)) {
       for (const n of m.result) {
         const k = String(n.node_id);
@@ -315,6 +350,7 @@ function connectMatter() {
       log(`${nodes.size} nodes, recording ${tracked().length} values`);
       scheduleOfflineCheck();
       recordAllTracked();
+      autos.prime();
       return;
     }
     if (!m.event) return;
@@ -324,11 +360,15 @@ function connectMatter() {
       if (n) n.attributes[p] = val;
       const s = `${k}/${p}`;
       if ((config.tracked && config.tracked[s]) || isBattery(s)) record(s, val);
+      if (n) autos.onNodeChange(k);
     } else if (m.event === "node_added" || m.event === "node_updated") {
       const k = String(d.node_id), old = nodes.get(k);
       if (old && old.available !== d.available) availability(k, d.available);
       if (!old) insEvent.run(Date.now(), k, "added", null);
       nodes.set(k, d);
+      autos.onNodeChange(k);
+    } else if (m.event === "node_event") {
+      autos.onEvent(d);
     } else if (m.event === "node_removed") {
       insEvent.run(Date.now(), String(d), "removed", null); nodes.delete(String(d));
     }
@@ -336,7 +376,7 @@ function connectMatter() {
   ws.onclose = () => {
     if (ws !== sock) return;
     if (wsOk) log("lost connection to the Matter server, retrying …");
-    wsOk = false;
+    wsOk = false; failCalls("lost the connection to the Matter server");
     clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connectMatter, retry); retry = Math.min(retry * 2, 15000);
   };
   ws.onerror = () => {};
@@ -398,7 +438,7 @@ async function applySource(next) {
   MATTER_WS = url; nodes.clear();
   for (const s of proxied) s.destroy();
   retry = matterProc ? 4000 : 500;
-  const old = ws; ws = null; wsOk = false;
+  const old = ws; ws = null; wsOk = false; failCalls("switched to another Matter server");
   try { old?.close(); } catch {}
   clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connectMatter, retry);
 }
@@ -415,11 +455,12 @@ function exportData() {
     events: db.prepare("SELECT ts, node, kind, detail FROM events ORDER BY ts").all().map(r => [r.ts, r.node, r.kind, r.detail]),
     batteryChanges: db.prepare("SELECT series, ts, per_day, life_days, from_pct, to_pct FROM battery_changes ORDER BY series, ts").all()
       .map(r => [r.series, r.ts, r.per_day, r.life_days, r.from_pct, r.to_pct]),
+    automations: autos.exportAll(),
   };
 }
 // Saved data: settings made for devices, recorded values, offline log or battery records.
 function hasDeviceData() {
-  if (db.prepare("SELECT EXISTS(SELECT 1 FROM samples) OR EXISTS(SELECT 1 FROM events) OR EXISTS(SELECT 1 FROM battery_changes) AS x").get().x) return true;
+  if (db.prepare("SELECT EXISTS(SELECT 1 FROM samples) OR EXISTS(SELECT 1 FROM events) OR EXISTS(SELECT 1 FROM battery_changes) OR EXISTS(SELECT 1 FROM automations) AS x").get().x) return true;
   return DEVICE_KEYS.some(k => config[k] && typeof config[k] === "object" && Object.keys(config[k]).length > 0);
 }
 // First start: no Matter server chosen in Settings yet, no devices in the server in use and no data.
@@ -429,16 +470,19 @@ function inTransaction(fn) {
   db.exec("BEGIN");
   try { fn(); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
-// Deletes the device data; rooms (the list), general settings and color presets for all lights stay.
+// Deletes the device data (automations too: they name devices by number); rooms (the list), general settings
+// and color presets for all lights stay.
 function deleteDeviceData() {
   inTransaction(() => {
     db.exec("DELETE FROM samples; DELETE FROM events; DELETE FROM battery_changes;");
+    autos.replaceAll([]);
     const next = { ...config };
     for (const k of DEVICE_KEYS) delete next[k];
     if (Array.isArray(next.colorPresets)) next.colorPresets = next.colorPresets.filter(p => p && p.all);
     config = next; setKV.run("config", JSON.stringify(config));
   });
   loadLastRec();
+  autos.load();
   if (wsOk) recordAllTracked();
 }
 // Replaces settings and data with an export's. Throws with a readable message if the file doesn't fit.
@@ -455,10 +499,12 @@ function importData(d) {
     const insChange = db.prepare("INSERT INTO battery_changes (series, ts, per_day, life_days, from_pct, to_pct) VALUES (?, ?, ?, ?, ?, ?)");
     for (const [s, ts, a, b, c, e] of changes) if (typeof s === "string" && num(ts) !== null) insChange.run(s, ts, num(a), num(b), num(c), num(e));
     if (d.config && typeof d.config === "object" && !Array.isArray(d.config)) { config = migrateConfig({ ...d.config }); setKV.run("config", JSON.stringify(config)); }
+    if (Array.isArray(d.automations)) autos.replaceAll(d.automations);    // exports from before automations keep the current ones
   });
   loadLastRec();
+  autos.load();
   if (wsOk) recordAllTracked();
-  return { samples: samples.length, events: events.length, batteryChanges: changes.length };
+  return { samples: samples.length, events: events.length, batteryChanges: changes.length, automations: Array.isArray(d.automations) ? d.automations.length : null };
 }
 
 /* ---------- battery runtime estimate ---------- */
@@ -674,6 +720,21 @@ const server = http.createServer(async (req, res) => {
       if (shorter) prune();
       for (const s of tracked()) if (!before.has(s)) { lastRec.delete(s); const v = currentValue(s); if (v !== undefined) record(s, v); }
       return json(res, 200, { ok: true });
+    }
+    if (url.pathname === "/api/automations" && req.method === "GET") return json(res, 200, { automations: autos.list(), demo: DEMO });
+    {
+      const am = /^\/api\/automations\/([\w-]{1,40})(\/(run|stop|runs))?$/.exec(url.pathname);
+      if (am) {
+        const [, id, , sub] = am;
+        if (!sub && req.method === "PUT") {
+          let body; try { body = JSON.parse(await readBody(req, 2e5)); } catch { return json(res, 400, { error: "bad request" }); }
+          try { return json(res, 200, autos.save({ ...body, id })); } catch (e) { return json(res, 400, { error: e.message }); }
+        }
+        if (!sub && req.method === "DELETE") { autos.remove(id); return json(res, 200, { ok: true }); }
+        if (sub === "run" && req.method === "POST") return autos.runNow(id, url.searchParams.get("conditions") === "1") ? json(res, 200, { ok: true }) : json(res, 404, { error: "unknown automation" });
+        if (sub === "stop" && req.method === "POST") { autos.stopRun(id); return json(res, 200, { ok: true }); }
+        if (sub === "runs" && req.method === "GET") return json(res, 200, autos.runs(id));
+      }
     }
     if (url.pathname === "/api/history") {
       const series = (url.searchParams.get("series") || "").split(",").filter(Boolean).slice(0, 50);
