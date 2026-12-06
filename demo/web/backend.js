@@ -15,6 +15,7 @@
   const events = D.events.map(([ts, node, kind]) => [ts + delta, String(node), kind]);
   const battery = shift(D.battery), avail = shift(D.avail), logs = shift(D.logs);
   let config = JSON.parse(JSON.stringify(D.config));
+  const automations = new Map();                                               // made in the Automations tab; they don't run here
 
   /* ---------- recording from the simulated devices ---------- */
   const attrs = new Map();                                                     // node id -> attributes
@@ -78,6 +79,15 @@
     const i = u.pathname.indexOf("/api/");
     if (u.origin !== location.origin || i < 0) return realFetch(input, init);
     const route = u.pathname.slice(i + 4), method = (init.method || "GET").toUpperCase();
+    const am = /^\/automations\/([\w-]+)(\/(run|stop|runs))?$/.exec(route);
+    if (route === "/automations") return json({ automations: [...automations.values()], demo: "web" });
+    if (am && am[3] === "runs") return json([]);
+    if (am && am[3]) return json({ error: "Automations run in the companion server, not in this browser demo." }, 409);
+    if (am && method === "PUT") {
+      const a = { ...JSON.parse(init.body), id: am[1], state: { running: false, lastRun: null, lastOk: null, lastError: null, lastTrigger: null, lastSkip: null } };
+      automations.set(a.id, a); return json(a);
+    }
+    if (am && method === "DELETE") { automations.delete(am[1]); return json({ ok: true }); }
     switch (route) {
       case "/status": return json({ ...D.status, demo: "web", matter: true, tracked: Object.keys(config.tracked || {}).length });
       case "/config":

@@ -66,6 +66,7 @@
     constructor(url) {
       this.url = url; this.readyState = 0;
       window.__demows = this;
+      DemoWS.all.add(this);
       setTimeout(() => {
         this.readyState = 1;
         this._emit(ser({ fabric_id: 1, compressed_fabric_id: 123, schema_version: 14, min_supported_schema_version: 1, sdk_version: "matter-server/1.6.1 (matter.js/0.18.1)", wifi_credentials_set: false, thread_credentials_set: false, bluetooth_enabled: false }));
@@ -73,6 +74,9 @@
       }, 50);
     }
     _emit(data) { setTimeout(() => this.onmessage && this.onmessage({ data }), 10); }
+    // device changes go to every connection, like a real Matter server's subscriptions (the helper runs
+    // automations on one connection while the page watches on another)
+    _broadcast(data) { for (const w of DemoWS.all) if (w.readyState === 1 && !w.closed) w._emit(data); }
     send(raw) {
       const m = JSON.parse(raw);
       window.__sent = window.__sent || []; window.__sent.push(m);
@@ -88,9 +92,9 @@
         }
         case "device_command": {
           reply(null);
-          if (a.command_name === "On" || a.command_name === "Off") { const n0 = nodes.find(x => x.node_id === a.node_id); n0.attributes[`${a.endpoint_id}/6/0`] = a.command_name === "On"; this._emit(ser({ event: "attribute_updated", data: [a.node_id, `${a.endpoint_id}/6/0`, a.command_name === "On"] })); }
+          if (a.command_name === "On" || a.command_name === "Off") { const n0 = nodes.find(x => x.node_id === a.node_id); n0.attributes[`${a.endpoint_id}/6/0`] = a.command_name === "On"; this._broadcast(ser({ event: "attribute_updated", data: [a.node_id, `${a.endpoint_id}/6/0`, a.command_name === "On"] })); }
           const n = nodes.find(x => x.node_id === a.node_id);
-          const upd = (p, v) => { n.attributes[p] = v; this._emit(ser({ event: "attribute_updated", data: [a.node_id, p, v] })); };
+          const upd = (p, v) => { n.attributes[p] = v; this._broadcast(ser({ event: "attribute_updated", data: [a.node_id, p, v] })); };
           if (a.command_name === "Toggle") upd(`${a.endpoint_id}/6/0`, !n.attributes[`${a.endpoint_id}/6/0`]);
           if (a.command_name === "MoveToLevelWithOnOff") upd(`${a.endpoint_id}/8/0`, a.payload.level);
           if (a.command_name === "MoveToColorTemperature") { upd(`${a.endpoint_id}/768/7`, a.payload.colorTemperatureMireds); upd(`${a.endpoint_id}/768/8`, 2); }
@@ -109,13 +113,14 @@
         default: reply(null);
       }
     }
-    close() { this.readyState = 3; this.onclose && this.onclose({}); }
+    close() { this.readyState = 3; DemoWS.all.delete(this); this.onclose && this.onclose({}); }
   }
+  DemoWS.all = new Set();
   window.WebSocket = DemoWS;
   // the coffee machine's power reading changes every 2 s
   setInterval(() => {
     const ws = window.__demows; if (!ws || ws.readyState !== 1 || ws.closed) return;
-    ws._emit(ser({ event: "attribute_updated", data: [2, "2/144/8", Math.round(1150000 + Math.random() * 120000)] }));
+    ws._broadcast(ser({ event: "attribute_updated", data: [2, "2/144/8", Math.round(1150000 + Math.random() * 120000)] }));
   }, 2000);
   // send a switch event + thread diagnostics shortly after start
   setTimeout(() => {

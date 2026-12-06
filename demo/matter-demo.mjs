@@ -61,7 +61,7 @@ server.on("upgrade", (req, sock) => {
     }
   });
   sock.on("error", () => {});
-  sock.on("close", () => { m.closed = true; timers.forEach(clearTimeout); });
+  sock.on("close", () => { m.closed = true; DemoWS.all.delete(m); timers.forEach(clearTimeout); });
 });
 const PORT = Number(process.env.PORT ?? 5590);
 const RECONNECT_MS = Number(process.env.DEMO_RECONNECT_MS || 0);

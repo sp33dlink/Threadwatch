@@ -13,6 +13,7 @@ import { renderModalIfQueue } from "./layers.js";
 import { groupCardHtml, groupState, itemRoom, nodeHiddenByGroups, roomName, roomSelectHtml } from "./rooms.js";
 import { PK, renderPicker } from "./color.js";
 import { orderedItems } from "./order.js";
+import { renderAutoView } from "./automations.js";
 
 /* ---------- rendering ---------- */
 export let renderQueued = false, dragging = false;
@@ -56,9 +57,11 @@ export function render() {
   hc.textContent = S.companionUp ? "History off · open via localhost:5581" : "History off";
 
   const main = document.getElementById("main");
-  if (S.status !== "online" && S.nodes.size === 0) main.innerHTML = connHtml();
-  else if (S.view === "thread") { if (!graphDrag) renderThread(main); }
-  else main.innerHTML = overviewHtml();
+  // the Automations view rebuilds itself only when needed (main.dataset.view tells it what is showing)
+  if (S.status !== "online" && S.nodes.size === 0) { main.dataset.view = "conn"; main.innerHTML = connHtml(); }
+  else if (S.view === "thread") { main.dataset.view = "thread"; if (!graphDrag) renderThread(main); }
+  else if (S.view === "auto") renderAutoView(main);
+  else { main.dataset.view = "overview"; main.innerHTML = overviewHtml(); }
 
   renderDrawer();
   if (S.queue.length || document.getElementById("modal").classList.contains("open")) renderModalIfQueue();

@@ -12,8 +12,10 @@ with another Matter app. So far only tested with Google Home as the ecosystem.
 | File | What it is |
 |---|---|
 | `web/` | The whole UI: `index.html`, `style.css` and vanilla JS ES modules in `web/js/` (one per topic, started by `main.js`). No build step in development: the helper serves the folder as is. It talks to the Matter server over WebSocket and to the helper over `api/*`. |
-| `scripts/build.mjs` | `npm run build`: release build in `dist/` (not committed) with esbuild: the page bundled into one `matter-viewer.html`, and it, the helper and `demo/` minified without comments. The helper serves `matter-viewer.html` when it finds one next to itself, else `web/`. Used by the Docker image, the release archive and the Pages demo. |
+| `scripts/build.mjs` | `npm run build`: release build in `dist/` (not committed) with esbuild: the page bundled into one `matter-viewer.html`, the helper bundled with `automations.mjs` and `web/js/autocore.js` into one `matter-viewer-server.mjs`, all minified without comments, and `demo/` minified. The helper serves `matter-viewer.html` when it finds one next to itself, else `web/`. Used by the Docker image, the release archive and the Pages demo. |
 | `matter-viewer-server.mjs` | The helper ("companion server"). It uses Node built-ins only (`node:sqlite`, global `WebSocket`, `node:http`) and has no npm dependencies. |
+| `automations.mjs` | The automation engine, run by the helper (see Automations below). |
+| `web/js/autocore.js` | Pure automation logic shared by the page and the helper: formulas, device values and actions, validation. No DOM, no imports. |
 | `demo/matter-demo.mjs` | Simulated Matter server with the demo devices (from `demo/devices.js`). Started by `--demo`. |
 | `demo/seed.mjs` | Fills a demo database with rooms, history, offline periods and battery changes. |
 | `demo/build-site.mjs`, `demo/web/backend.js` | Browser-only demo for GitHub Pages (`site/`, not committed): the page plus `devices.js` as the WebSocket and `backend.js` answering `api/*` from data recorded from `--demo` at build time (timestamps moved to the present on load). |
@@ -88,6 +90,15 @@ A page on 5591 therefore always talks to the demo devices.
   - A jump of ≥ 10 % that holds for 24 h counts as a battery change. The old battery's drain rate and lifetime go into `battery_changes`, and its raw rows are deleted.
   - A new battery uses the previous battery's rate until it has ≥ 7 days and a ≥ 2 % drop of its own.
 - **Retention:** a rolling window of `config.keepDays` (default 365) covering samples and events. Battery rows are excluded.
+- **Automations** (Automations tab, `web/js/automations.js`; run by the helper in `automations.mjs`, so they work with no page open):
+  - Stored in the `automations` table (one JSON per row, migration 3), not in the config, because the page PUTs the config whole. Runs are logged in `automation_runs` (last 30 per automation, also pruned by `keepDays`). Export/import include them (`automations` in the export; an export without the field keeps the current ones); deleting device data deletes them, as they name devices by number.
+  - An automation: `triggers` (any fires: `value` = a device value starts to match, optionally `for` a while, or `op: "change"`; `button` = a Switch-cluster press from `node_event`; `time`), `conditions` (`match` all/any: value, time of day, formula), `vars` (device value or formula, worked out in order when it starts), `steps` (device action on a device endpoint `"node/ep"` or a group `"g:<id>"`, wait, wait until, set a variable, continue only if) and `mode` (`restart`: a new trigger stops a waiting run and starts over; `single`).
+  - Triggers fire on a change only: `prime()` notes what matches now (start, save, reconnect) without firing. `online` stays unknown until the device has been seen online (a freshly started Matter server lists everything as offline). Conditions are checked before a running sequence is stopped, so a trigger whose conditions fail never cuts a run short.
+  - `autocore.js` is the single source for formulas (a safe Pratt parser, no `eval`; `compile`, `evaluate`, `FUNCS`, `BUILTINS`), device values in readable units (`nodeProps`, `propValue`: °C, %, lx, K …), actions and their Matter commands (`nodeActions`, `actionOps`), button presses (`nodeButtons`, `pressOf`) and `normalize()`, which both the editor (before saving) and the helper (`PUT /api/automations/:id`) run. Add a new value or action there, not in the page or the helper.
+  - The helper sends its own commands to the Matter server with `call()` (message ids `a-<n>`), with the same per-device timeout as the page's actions.
+  - API: `GET /api/automations` (with each one's `state`: running, last run, last skip), `PUT|DELETE /api/automations/:id`, `POST …/:id/run` (Run now: skips the conditions), `POST …/:id/stop`, `GET …/:id/runs`.
+  - The view rebuilds only on purpose (`AU.dirty` / `rerender()`); device updates refresh only the `data-live` elements (live values, formula previews), so typing is never interrupted. `main.dataset.view` tells `render()` what is showing.
+  - The browser-only demo stores automations in memory and doesn't run them. The simulated Matter server sends device changes to every connection (`_broadcast`), like a real one, so the page sees what the helper's automations do.
 - **Database migrations:**
   - Append a new step to `MIGRATIONS` in `matter-viewer-server.mjs`. Never edit or reorder old steps.
   - The database tracks its version in `PRAGMA user_version`.

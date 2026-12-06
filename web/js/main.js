@@ -21,6 +21,7 @@ import "./color.js";
 import "./tips.js";
 import "./editor.js";
 import "./order.js";
+import { pollAutos } from "./automations.js";
 
 setInterval(() => { if (S.view === "overview" && [...S.lastEvents.keys()].length) scheduleRender(); }, 30000);
 applyTheme();
@@ -29,5 +30,6 @@ initBackend().then(() => {
   if (backend && backend.firstRun) { S.firstRun = true; S.settingsTab = "general"; openSettings(); }   // first start: set up first
 });
 setInterval(loadAvail, 60 * 1000);
+setInterval(pollAutos, 4000);
 setInterval(loadBattery, 10 * 60 * 1000);
 setInterval(() => refreshStatus().then(scheduleRender), 60 * 60 * 1000);   // picks up a found update

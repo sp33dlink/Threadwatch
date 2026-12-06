@@ -16,6 +16,7 @@ Smart-home apps tell you whether a light is on. Threadwatch joins your devices a
 - **History.** Record any value (temperature, power, position, battery, …) with one click. Only changes are stored, so a year of data stays small. Charts mark the periods a device was offline.
 - **Outage tracking.** When a device went offline, for how long, and how often it dropped in the last week.
 - **Focused filters.** *Offline*, *Battery warnings* (low, running out within a month, or draining much faster than the previous battery; shortest time left first) and *Weak connection* (worst first) show just what matters for each problem.
+- **Automations.** When a device value changes, a button is pressed or at a set time, check conditions and control devices and groups, with waits and "wait until". Values can be computed with formulas and variables, for example a motion light whose brightness follows the room's brightness. They run in the helper, also while no page is open, and show what each run did.
 - **Control.** Lights, plugs, blinds, thermostats and locks, plus groups. A color wheel with white tones and color presets, which can give every light in a group its own color. Switches only flip once the device has confirmed the command, with a timeout you can set globally or per device.
 - **Your layout.** Rooms, groups, names, icons and device types, sorted by drag and drop. All of it is stored by Threadwatch only, nothing is written to the devices.
 - **On your phone.** Optional access from other devices on your home network, protected by a password.
@@ -37,7 +38,7 @@ Smart-home apps tell you whether a light is on. Threadwatch joins your devices a
 ```
 
 - The **Matter server** is the [Open Home Foundation Matter Server](https://github.com/matter-js/matterjs-server) (built on [matter.js](https://github.com/matter-js/matter.js)). It holds the controller identity and keeps a live subscription to every device. Threadwatch can start it for you, or use one you already run.
-- The **helper** (`matter-viewer-server.mjs`) serves the page, passes its WebSocket through to the Matter server, and records history, outages and battery levels in `viewer-data.sqlite`.
+- The **helper** (`matter-viewer-server.mjs`) serves the page, passes its WebSocket through to the Matter server, records history, outages and battery levels in `viewer-data.sqlite`, and runs the automations.
 - The **page** ([`web/`](web)) is the whole user interface: plain HTML, CSS and JavaScript modules, no framework. Releases bundle it into one minified `matter-viewer.html`.
 
 ## Requirements

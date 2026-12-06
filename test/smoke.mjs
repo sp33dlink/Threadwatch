@@ -10,6 +10,7 @@ import { launch, findChrome } from "./cdp.mjs";
 let failures = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "✓" : "✗"} ${name}${ok ? "" : "  " + detail}`); if (!ok) failures++; };
 const DEMO_DEVICES = 13;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // stand-in for GitHub's "latest release" answer, so the update check can be tested offline
 const RELEASE = { tag_name: "v99.0.0", html_url: "https://github.com/sp33dlink/Threadwatch/releases/tag/v99.0.0" };
@@ -34,21 +35,53 @@ try {
   const foreignHost = await new Promise(r => http.get({ host: "127.0.0.1", port: stack.port, path: "/", headers: { host: "evil.example" } }, res => { res.resume(); r(res.statusCode); }).on("error", () => r(0)));
   check("unknown host name is refused (DNS rebinding)", foreignHost === 403, String(foreignHost));
 
+  /* ---------- automations ---------- */
+  {
+    const put = (id, body) => fetch(`${base}/api/automations/${id}`, { method: "PUT", headers: { origin: base, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const runsOf = async id => (await fetch(`${base}/api/automations/${id}/runs`)).json();
+    const bad = await put("bad1", { name: "x", triggers: [], steps: [{ type: "device", target: "1/1", kind: "level", expr: "50 +" }] });
+    check("automation with a broken formula is refused", bad.status === 400 && /Formula ends too early/.test((await bad.json()).error));
+    check("saving needs the page's origin", (await fetch(`${base}/api/automations/x`, { method: "PUT", headers: { origin: "http://evil.example" }, body: "{}" })).status === 403);
+    // the coffee machine's power changes every 2 s; through a variable and a formula it sets the bulb's brightness
+    const powerToLight = { name: "Power to brightness", triggers: [{ type: "value", node: "2", prop: "2/144/8", op: "change" }],
+      vars: [{ name: "p", src: "device", node: "2", prop: "2/144/8" }, { name: "b", src: "formula", expr: "round(clamp(p / 20, 10, 90))" }],
+      steps: [{ type: "device", target: "1/1", kind: "level", expr: "b" }, { type: "device", target: "g:g1", kind: "on" }] };
+    check("automation is saved", (await put("smoke1", powerToLight)).status === 200);
+    let runs = [];
+    for (let i = 0; i < 40 && !runs.length; i++) { await sleep(250); runs = await runsOf("smoke1"); }
+    check("a device value triggers it; formula and group actions run", runs[0]?.ok && /changed to/.test(runs[0].trigger)
+      && runs[0].steps.some(s => /Set brightness (5[7-9]|6[0-4]) %/.test(s.text)) && runs[0].steps.some(s => /Ceiling light: Turn on/.test(s.text)), JSON.stringify(runs[0]));
+    await put("smoke1", { ...powerToLight, enabled: false });
+    const before = (await runsOf("smoke1")).length; await sleep(2600);
+    check("… and stops when turned off", (await runsOf("smoke1")).length === before);
+    const never = { name: "Never", triggers: [{ type: "value", node: "2", prop: "2/144/8", op: "change" }], conditions: [{ type: "formula", expr: "hour > 24" }],
+      steps: [{ type: "wait", expr: "0.2", unit: "s" }, { type: "device", target: "99/1", kind: "identify" }] };
+    await put("smoke2", never); await sleep(2600);
+    const st = (await (await fetch(base + "/api/automations")).json()).automations.find(a => a.id === "smoke2").state;
+    check("conditions hold it back", st.lastRun === null && /not met: hour > 24/.test(st.lastSkip?.why), JSON.stringify(st));
+    await fetch(base + "/api/automations/smoke2/run", { method: "POST", headers: { origin: base } });
+    await sleep(1200); runs = await runsOf("smoke2");
+    check("Run now skips the conditions; a missing device fails with a reason", runs[0] && !runs[0].ok && runs[0].trigger === "Run by hand"
+      && /Waiting 0.2 s/.test(runs[0].steps[0].text) && /Node 99 is not known/.test(runs[0].error), JSON.stringify(runs[0]));
+    await fetch(base + "/api/automations/smoke2", { method: "DELETE", headers: { origin: base } });
+    check("automation is deleted", !(await (await fetch(base + "/api/automations")).json()).automations.some(a => a.id === "smoke2"));
+  }
+
   // Settings → Data: export, delete, import (restores everything for the page checks below)
   {
     const post = (p, body) => fetch(base + p, { method: "POST", headers: { origin: base, "content-type": "application/json" }, body });
     const exp = await fetch(base + "/api/data/export");
     const file = await exp.text(), d = JSON.parse(file);
-    check("export downloads settings and history", exp.headers.get("content-disposition")?.startsWith("attachment") && d.format === "threadwatch-data" && d.samples.length > 0 && d.events.length > 0 && !!d.config.groups, JSON.stringify({ samples: d.samples?.length, events: d.events?.length }));
+    check("export downloads settings and history", exp.headers.get("content-disposition")?.startsWith("attachment") && d.format === "threadwatch-data" && d.samples.length > 0 && d.events.length > 0 && !!d.config.groups && d.automations?.length === 1, JSON.stringify({ samples: d.samples?.length, events: d.events?.length, automations: d.automations?.length }));
     check("delete refuses a foreign page", (await fetch(base + "/api/data/delete", { method: "POST", headers: { origin: "http://evil.example" } })).status === 403);
     check("delete", (await post("/api/data/delete", "")).status === 200);
     const after = await (await fetch(base + "/api/data/export")).json();
     // only the current battery levels are recorded again right away, as the start of the new history
-    check("… removes device data, keeps rooms", after.samples.every(s => s[0].endsWith("/47/12")) && after.samples.length < d.samples.length && after.events.length === 0 && !after.config.groups && !after.config.aliases && Array.isArray(after.config.rooms) && after.config.rooms.length === d.config.rooms.length, JSON.stringify(after.config).slice(0, 200));
+    check("… removes device data and automations, keeps rooms", after.samples.every(s => s[0].endsWith("/47/12")) && after.samples.length < d.samples.length && after.events.length === 0 && !after.config.groups && !after.config.aliases && Array.isArray(after.config.rooms) && after.config.rooms.length === d.config.rooms.length && after.automations.length === 0, JSON.stringify(after.config).slice(0, 200));
     check("import refuses other files", (await post("/api/data/import", '{"hello":1}')).status === 400);
     const imp = await post("/api/data/import", file), ij = await imp.json();
     const back = await (await fetch(base + "/api/data/export")).json();
-    check("import restores everything", imp.status === 200 && ij.samples === d.samples.length && back.samples.length >= d.samples.length && back.events.length === d.events.length && JSON.stringify(back.config.groups) === JSON.stringify(d.config.groups), JSON.stringify(ij));
+    check("import restores everything", imp.status === 200 && ij.samples === d.samples.length && back.samples.length >= d.samples.length && back.events.length === d.events.length && JSON.stringify(back.config.groups) === JSON.stringify(d.config.groups) && JSON.stringify(back.automations) === JSON.stringify(d.automations), JSON.stringify(ij));
   }
   check("demo mode keeps its Matter server", (await fetch(base + "/api/matter", { method: "PUT", headers: { origin: base }, body: '{"mode":"integrated"}' })).status === 409);
 
@@ -135,6 +168,21 @@ try {
       await page.eval(`document.querySelector('[data-act="theme"][data-v="system"]').click(); document.querySelector('[data-act="stab"][data-v="rooms"]').click()`);
       check("… another category opens", await page.eval(`!document.documentElement.dataset.theme && !!document.querySelector('[data-act="roomadd"]')`));
       await page.eval(`document.querySelector('[data-act="modalclose"]').click()`);
+      // Automations tab: the list, the example with live formula previews, errors while typing
+      await page.eval(`document.querySelector('[data-act="view"][data-v="auto"]').click()`);
+      await page.waitFor(`!!document.querySelector(".aurow")`).catch(() => {});
+      check("Automations tab lists the automations", await page.eval(`document.querySelector(".aurow .title")?.textContent === "Power to brightness"`));
+      await page.eval(`document.querySelector('[data-act="auexample"]').click()`);
+      await page.waitFor(`document.querySelectorAll(".auitem").length > 4`).catch(() => {});
+      check("… the example fills in demo devices and previews its formulas", await page.eval(`(() => { const t = [...document.querySelectorAll(".aupv")].map(e => e.textContent);
+        return t.includes("= 200 lx") && t.includes("= 48") && document.querySelector('[data-au="steps.0.target"]').value === "g:g1"; })()`),
+        await page.eval(`JSON.stringify([...document.querySelectorAll(".aupv")].map(e => e.textContent))`));
+      await page.eval(`(() => { const i = document.querySelector('[data-au="vars.1.expr"]'); i.value = "round(lux"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      check("… a broken formula is marked while typing", await page.eval(`document.querySelector('[data-live="f"][data-path="vars.1.expr"]').textContent.includes("Missing")`));
+      await page.eval(`document.querySelector('[data-act="auback"]').click()`);
+      check("… leaving asks before unsaved changes are lost", await page.eval(`!!document.querySelector('[data-act="auleaveok"]')`));
+      await page.eval(`document.querySelector('[data-act="auleaveok"]').click()`);
+      await page.waitFor(`!!document.querySelector(".aurow")`).catch(() => {});
       // update check off → no update; logo, name and version link to the repository instead
       await page.eval(`(async () => { const cfg = await (await fetch("api/config")).json(); await fetch("api/config", { method: "PUT", body: JSON.stringify({ ...cfg, updateCheck: false }) }); })()`);
       await page.goto(base);
