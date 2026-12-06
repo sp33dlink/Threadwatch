@@ -21,6 +21,8 @@ const isWebDemo = () => backend && backend.demo === "web";
 async function api(path, opts = {}) {
   const r = await fetch("api/automations" + path, { cache: "no-store", ...opts, headers: { "content-type": "application/json", ...(opts.headers || {}) } });
   let j = null; try { j = await r.json(); } catch (e) {}
+  // a helper started before automations existed serves the new page but doesn't know these routes yet
+  if (r.status === 404 && !j) throw new Error("The companion server is older than this page. Restart it (Ctrl+C, then start it again) and reload the page.");
   if (!r.ok) throw new Error((j && j.error) || `failed (${r.status})`);
   return j;
 }
