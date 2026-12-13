@@ -3,6 +3,7 @@
 !package-lock.json
 !LICENSE
 !matter-viewer-server.mjs
+!automations.mjs
 !web/
 !demo/
 !scripts/
