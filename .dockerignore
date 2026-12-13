@@ -1,9 +1,17 @@
-*
-!package.json
-!package-lock.json
-!LICENSE
-!matter-viewer-server.mjs
-!automations.mjs
-!web/
-!demo/
-!scripts/
+# Everything is sent to the Docker build except what's listed here.
+# Never in an image: the Matter controller identity (fabric keys) and the helper's database
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+# Installed or built in the image itself
+node_modules/
+dist/
+site/
+# Not needed to build or run
+.git/
+.github/
+.claude/
+docs/
+test/
+**/.DS_Store
