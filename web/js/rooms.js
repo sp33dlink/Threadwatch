@@ -128,7 +128,7 @@ export function groupCardHtml(g) {
   if (low.length) tags.push(`<span class="tag warn">${low.length} low battery</span>`);
   const ctl = S.selecting ? `<span class="check">${picked ? icon("check") : ""}</span>`
     : st.isCover ? `<div class="seg mini"><button data-act="gcover" data-g="${g.id}" data-c="UpOrOpen" title="Open all">${icon("up")}</button><button data-act="gcover" data-g="${g.id}" data-c="DownOrClose" title="Close all">${icon("down")}</button></div>`
-    : `<button class="sw ${st.on ? "on" : ""} ${S.busy.has(`g:${g.id}/toggle`) ? "busy" : ""}" ${S.busy.has(`g:${g.id}/toggle`) ? "disabled aria-busy=\"true\"" : ""} data-act="gtoggle" data-g="${g.id}" ${st.lights.length ? "" : "disabled"} title="Toggle all"></button>`;
+    : `<button class="sw ${st.on ? "on" : ""} ${S.busy.has(`g:${g.id}/toggle`) ? "busy" : ""}" ${S.busy.has(`g:${g.id}/toggle`) ? "disabled aria-busy=\"true\"" : ""} data-act="gtoggle" data-g="${g.id}" ${st.lights.length && st.offline < st.members.length ? "" : "disabled"} title="Toggle all"></button>`;
   return `<div class="card ${st.offline === st.members.length ? "offline" : ""} ${picked ? "sel" : ""}" data-act="${S.selecting ? "pick" : "opengroup"}" data-g="${g.id}" data-item="${id}" draggable="${S.selecting ? "false" : "true"}">
     <div class="card-top">
       <div class="ico ${!st.isCover && st.on ? "on" : ""}">${icon(st.cat)}</div>
