@@ -7,7 +7,10 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN node scripts/build.mjs /dist
+# The image has no .git: pass the version for a build that isn't a release (scripts/version.mjs), e.g.
+#   docker build --build-arg THREADWATCH_VERSION=0.3.2-PRE-14 .
+ARG THREADWATCH_VERSION=
+RUN THREADWATCH_VERSION="$THREADWATCH_VERSION" node scripts/build.mjs /dist
 
 FROM node:24-slim
 

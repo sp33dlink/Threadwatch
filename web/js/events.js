@@ -15,6 +15,7 @@ import { openDevice, openHistInfo, openRoom, saveDevName } from "./editor.js";
 
 /* ---------- events ---------- */
 document.addEventListener("click", async ev => {
+  if (ev.target.closest("a[href]:not([data-act])")) return;                 // a link (e.g. a device's web interface) only opens itself
   const t = ev.target.closest("[data-act]"); if (!t) return;
   const a = t.dataset.act, k = t.dataset.n, ep = t.dataset.ep;
   if (["toggle", "cmd", "lock", "unlock", "setp", "vis", "rename", "renameep", "identify", "ping", "interview", "rawall", "refreshnode"].includes(a)) ev.stopPropagation();

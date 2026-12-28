@@ -2,6 +2,7 @@ import { backend, defaultWsUrl, prefs } from "./prefs.js";
 import { S, nkey } from "./state.js";
 import { A, endpoints, has, nodeName, nodeNetwork, threadInfo } from "./model.js";
 import { linkBodyHtml, linkTagHtml } from "./link.js";
+import { webuiChipHtml } from "./webui.js";
 import { batterySortKey, byKeys, hasBatteryWarning, isWeak, typicalDrain, weakSortKey } from "./status.js";
 import { offlineBodyHtml, offlineChipHtml, offlineInfo } from "./offline.js";
 import { batteryBodyHtml, batteryChipHtml, batteryEst, powerInfo } from "./battery.js";
@@ -230,6 +231,7 @@ function cardHtml(n) {
   const grp = prefs.groups.find(g => g.members.some(m => m.startsWith(k + "/")));
   if (grp) tags.push(`<span class="tag" title="Member of group ${esc(grp.name)}">${icon("layers")}${esc(grp.name)}</span>`);
   const link = linkTagHtml(n, k, false); if (link) tags.push(link);
+  const web = webuiChipHtml(k); if (web) tags.push(web);
   // Battery warnings / Weak connection / Offline: the card shows only that topic (what the chip's tooltip shows)
   const focus = S.filter === "battery" && p && p.battery ? "battery" : S.filter === "weak" ? "link" : S.filter === "offline" ? "offline" : null;
   if (focus) {

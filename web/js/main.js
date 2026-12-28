@@ -6,6 +6,7 @@ import "./model.js";
 import "./link.js";
 import "./status.js";
 import { loadAvail } from "./offline.js";
+import { loadWebui } from "./webui.js";
 import { loadBattery } from "./battery.js";
 import "./describe.js";
 import "./icons.js";
@@ -26,10 +27,11 @@ import { pollAutos } from "./automations.js";
 setInterval(() => { if (S.view === "overview" && [...S.lastEvents.keys()].length) scheduleRender(); }, 30000);
 applyTheme();
 initBackend().then(() => {
-  render(); connect(); loadBattery(); loadAvail();
+  render(); connect(); loadBattery(); loadAvail(); loadWebui(); setTimeout(loadWebui, 15000);   // the helper checks the devices a few seconds after connecting
   if (backend && backend.firstRun) { S.firstRun = true; S.settingsTab = "general"; openSettings(); }   // first start: set up first
 });
 setInterval(loadAvail, 60 * 1000);
+setInterval(loadWebui, 5 * 60 * 1000);
 setInterval(pollAutos, 4000);
 setInterval(loadBattery, 10 * 60 * 1000);
 setInterval(() => refreshStatus().then(scheduleRender), 60 * 60 * 1000);   // picks up a found update
