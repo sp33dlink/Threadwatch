@@ -117,7 +117,7 @@ const SETTINGS = {
     <div class="datarow"><span><b>Import</b><span class="small muted">Replace the current data with an exported file.</span></span><label class="btn">Import…<input type="file" accept=".json,application/json" data-act="dataimport" hidden></label></div>
     <div class="datarow"><span><b>Delete</b><span class="small muted">Start clean. Kept: the list of rooms, general settings, color presets for all lights and the Matter server choice.</span></span><button class="btn danger" data-act="datadelete">Delete…</button></div>`,
   advanced: () => `<h3>Advanced</h3>
-    <div class="row"><button class="btn" data-act="resetvis">Reset hidden/shown endpoints</button>${backend && backend.demo ? "" : `<button class="btn" data-act="openDash">Open developer dashboard</button>`}</div>
+    <div class="row"><button class="btn" data-act="resetvis">Reset hidden/shown endpoints</button></div>
     ${S.serverInfo ? `<details style="margin-top:16px"><summary class="small muted" style="cursor:pointer">Matter server info</summary><p class="small muted mono" style="white-space:pre-wrap">${esc(toJSON(S.serverInfo, 2))}</p></details>` : ""}
 `,
 };
