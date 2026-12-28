@@ -88,6 +88,8 @@ try {
     const page = shelly.url ? await (await fetch(shelly.url)).text() : "";
     check("a device's web interface is found", /^http:\/\/127\.0\.0\.1:\d+\/$/.test(shelly.url || "") && page.includes("web interface"), JSON.stringify(shelly));
     check("… mesh-local Thread addresses aren't tried", thread.url === null, JSON.stringify(thread));
+    const all = await (await fetch(base + "/api/webui")).json();
+    check("… and listed for the cards", Object.keys(all).join() === "14" && all["14"] === shelly.url, JSON.stringify(all));
     check("… unknown devices have none", (await (await fetch(base + "/api/webui/999")).json()).url === null);
   }
   check("demo mode keeps its Matter server", (await fetch(base + "/api/matter", { method: "PUT", headers: { origin: base }, body: '{"mode":"integrated"}' })).status === 409);
@@ -157,7 +159,9 @@ try {
       await page.eval(`document.querySelector('.card[data-n="4"]').click()`);
       await page.waitFor(`document.querySelector("svg path") && document.body.innerText.includes("Temperature")`).catch(() => {});
       check("device panel opens with a chart", await page.eval(`!!document.querySelector(".drawer.open svg")`));
-      const version = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+      const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+      const version = (await (await fetch(base + "/api/status")).json()).version;
+      check("the version is the release or a pre-release of the next one", version === pkg || /^\d+\.\d+\.\d+-PRE-\d+$/.test(version), version);
       const foot = await page.eval(`(() => { const v = document.getElementById("vinfo"), a = v.querySelector("a.upd");
         return { logo: !!v.querySelector("svg.logo"), texts: [...v.children].map(e => e.textContent).filter(t => t && t !== "·"), href: a && a.href, nodes: document.getElementById("ninfo").textContent }; })()`);
       check("footer shows logo, versions and node count", foot.logo && JSON.stringify(foot.texts) === JSON.stringify(["Threadwatch", version, "Update 99.0.0 available", "matter-server 1.6.1", "matter.js 0.18.1"]) && foot.nodes === `${DEMO_DEVICES} nodes`, JSON.stringify(foot));

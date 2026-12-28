@@ -1,4 +1,5 @@
-import { backend, prefs } from "./prefs.js";
+import { prefs } from "./prefs.js";
+import { webuiRow } from "./webui.js";
 import { toJSON } from "./json.js";
 import { S, nkey } from "./state.js";
 import { A, DT, F, ROLE, UTILITY_DT, attrName, clName, clustersOf, deviceTypes, endpoints, ipv4FromB64, ipv6FromB64, nodeName, nodeNetwork, threadInfo, toHex } from "./model.js";
@@ -16,23 +17,6 @@ import { HIST, chartBlock, histBtn, rangeRowHtml } from "./chart.js";
 import { colorCss, colorName, ctSliderHtml } from "./color.js";
 
 /* ---------- detail drawer ---------- */
-// Web interface of a device (asked from the helper, which tries the addresses the device reports): k -> {url, ts}
-const webui = new Map();
-function webuiRow(k) {
-  if (!backend) return null;
-  const c = webui.get(k);
-  if (!c || (c.ts && Date.now() - c.ts > 300e3)) {
-    webui.set(k, { pending: true });
-    fetch(`api/webui/${encodeURIComponent(k)}`).then(r => r.ok ? r.json() : { url: null }).catch(() => ({ url: null }))
-      .then(j => { webui.set(k, { url: j.url || null, ts: Date.now() }); if (S.selected === k) renderDrawer(); });
-  }
-  const v = webui.get(k);
-  if (v.pending) return ["Web interface", `<span class="muted">Checking …</span>`];
-  if (!v.url) return null;
-  const host = v.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  return ["Web interface", `<a class="weblink" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">${esc(host)}${icon("extlink", "i")}</a>`];
-}
-
 export function renderDrawer() {
   const dr = document.getElementById("drawer"), scrim = document.getElementById("scrim");
   const g = S.selected && S.selected.startsWith("g:") ? prefs.groups.find(x => "g:" + x.id === S.selected) : null;

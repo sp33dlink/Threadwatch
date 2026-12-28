@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { buildVersion } from "./version.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = p => path.join(ROOT, p);
@@ -33,7 +34,7 @@ export async function buildPage() {
 
 // A classic browser script (the Pages demo's devices.js and backend.js)
 export const minifyScript = async file => (await esbuild.transform(fs.readFileSync(SRC(file), "utf8"), { ...MIN, loader: "js", target: TARGET_WEB })).code;
-const VERSION = JSON.parse(fs.readFileSync(SRC("package.json"), "utf8")).version;
+const VERSION = buildVersion(SRC("."));
 const NODE = { ...MIN, platform: "node", target: "node22", define: { __THREADWATCH_VERSION__: JSON.stringify(VERSION) } };
 const minifyNode = async (file, format) => (await esbuild.transform(fs.readFileSync(SRC(file), "utf8"), { ...NODE, loader: "js", format })).code;
 // The helper imports automations.mjs, which imports the page's web/js/autocore.js: one file in the release

@@ -47,6 +47,7 @@ import zlib from "node:zlib";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createAutomations } from "./automations.mjs";
+import { buildVersion } from "./scripts/version.mjs";
 
 process.removeAllListeners("warning"); // silence the sqlite "experimental" note on older Node
 const { DatabaseSync } = await import("node:sqlite");
@@ -68,10 +69,10 @@ function sendFile(req, res, file) {
   res.writeHead(200, head);
   res.end(body);
 }
-// The release build bakes the version in (scripts/build.mjs); from the source it comes from package.json.
+// The release build bakes the version in (scripts/build.mjs); from the source it's worked out the same way
+// (scripts/version.mjs: the release, or a pre-release with a build number).
 /* global __THREADWATCH_VERSION__ */
-const VERSION = typeof __THREADWATCH_VERSION__ === "string" ? __THREADWATCH_VERSION__
-  : (() => { try { return JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")).version; } catch { return null; } })();
+const VERSION = typeof __THREADWATCH_VERSION__ === "string" ? __THREADWATCH_VERSION__ : buildVersion(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
 const arg =(name, def) => { const i = argv.indexOf("--" + name); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : def; };
 const flag = name => argv.includes("--" + name);
@@ -348,6 +349,7 @@ function connectMatter() {
         if (n.available) availability(k, true);
       }
       log(`${nodes.size} nodes, recording ${tracked().length} values`);
+      webuiScan();
       scheduleOfflineCheck();
       recordAllTracked();
       autos.prime();
@@ -367,6 +369,7 @@ function connectMatter() {
       if (!old) insEvent.run(Date.now(), k, "added", null);
       nodes.set(k, d);
       autos.onNodeChange(k);
+      if (!old || old.available !== d.available) webuiScan();
     } else if (m.event === "node_event") {
       autos.onEvent(d);
     } else if (m.event === "node_removed") {
@@ -435,7 +438,7 @@ async function applySource(next) {
   const url = sourceUrl(next);
   log("Matter server:", next.mode, url);
   if (url === MATTER_WS && wsOk) return;
-  MATTER_WS = url; nodes.clear();
+  MATTER_WS = url; nodes.clear(); webuiCache.clear(); saveWebui();   // another server numbers its devices itself
   for (const s of proxied) s.destroy();
   retry = matterProc ? 4000 : 500;
   const old = ws; ws = null; wsOk = false; failCalls("switched to another Matter server");
@@ -449,7 +452,10 @@ async function applySource(next) {
 // mesh-local and RLOC/ALOC addresses are skipped: a browser on the network can't reach them.
 // The demo's simulated devices answer on the simulated Matter server's port.
 const WEBUI_PORT = DEMO ? Number(new URL(MATTER_WS).port) : 80;
-const webuiCache = new Map();          // nodeKey -> {key, url, ts}
+// What was found is kept in kv "webui" (nodeKey -> {key, url, ts}), so the cards show it right after a restart.
+// The background scan trusts a result for 6 h (nothing found: 1 h); opening a device's panel checks again after 5 min.
+const webuiCache = new Map((() => { try { return Object.entries(JSON.parse(getKV.get("webui")?.v || "{}")); } catch { return []; } })());
+const saveWebui = () => setKV.run("webui", JSON.stringify(Object.fromEntries(webuiCache)));
 const fld = (o, id, ...names) => o == null ? undefined : o[id] ?? names.map(n => o[n]).find(v => v !== undefined);
 const b64 = v => { try { return typeof v === "string" ? Buffer.from(v, "base64") : null; } catch { return null; } };
 function webuiCandidates(n) {
@@ -480,16 +486,29 @@ async function probeWebui(host) {
     return r.status < 500 ? url : null;
   } catch { return null; }
 }
-async function webuiOf(k) {
+async function webuiOf(k, maxAge) {
   const n = nodes.get(k); if (!n) return null;
   const hosts = webuiCandidates(n), key = hosts.join(" "), c = webuiCache.get(k);
-  if (c && c.key === key && Date.now() - c.ts < (c.url ? 600e3 : 120e3)) return c.url;
+  if (c && c.key === key && Date.now() - c.ts < (maxAge ?? (c.url ? 6 * 3600e3 : 3600e3))) return c.url;
   // all at once, but the first answer in candidate order wins (IPv4 first) without waiting for later ones
   const probes = hosts.map(probeWebui);
   let url = null; for (const p of probes) if ((url = await p)) break;
   webuiCache.set(k, { key, url, ts: Date.now() });
+  saveWebui();
   return url;
 }
+// For the cards: every device is checked a few seconds after (re)connecting and then hourly, four at a time;
+// a device whose addresses changed is checked again (webuiOf compares them). GET /api/webui returns what's known.
+let webuiTimer = null;
+function webuiScan(delay = 5000) {
+  clearTimeout(webuiTimer);
+  webuiTimer = setTimeout(async () => {
+    const ks = [...nodes.keys()].filter(k => nodes.get(k)?.available !== false);
+    for (let i = 0; i < ks.length; i += 4) await Promise.all(ks.slice(i, i + 4).map(webuiOf));
+    webuiScan(3600e3);
+  }, delay);
+}
+const webuiKnown = () => Object.fromEntries([...webuiCache].filter(([k, c]) => c.url && nodes.has(k)).map(([k, c]) => [k, c.url]));
 
 /* ---------- export, import, delete (Settings → Data) ---------- */
 // Everything tied to the device numbers of a Matter server, so it can be kept apart when switching servers.
@@ -522,7 +541,7 @@ function inTransaction(fn) {
 // and color presets for all lights stay.
 function deleteDeviceData() {
   inTransaction(() => {
-    db.exec("DELETE FROM samples; DELETE FROM events; DELETE FROM battery_changes;");
+    db.exec("DELETE FROM samples; DELETE FROM events; DELETE FROM battery_changes;"); webuiCache.clear(); saveWebui();
     autos.replaceAll([]);
     const next = { ...config };
     for (const k of DEVICE_KEYS) delete next[k];
@@ -541,7 +560,7 @@ function importData(d) {
   const samples = rows(d.samples, 3), events = rows(d.events, 3), changes = rows(d.batteryChanges, 2);
   const num = v => typeof v === "number" && Number.isFinite(v) ? v : null;
   inTransaction(() => {
-    db.exec("DELETE FROM samples; DELETE FROM events; DELETE FROM battery_changes;");
+    db.exec("DELETE FROM samples; DELETE FROM events; DELETE FROM battery_changes;"); webuiCache.clear(); saveWebui();
     for (const [s, ts, v] of samples) if (typeof s === "string" && num(ts) !== null && num(v) !== null) insSample.run(s, ts, v);
     for (const [ts, node, kind, detail] of events) if (num(ts) !== null && typeof node === "string" && typeof kind === "string") insEvent.run(ts, node, kind, typeof detail === "string" ? detail : null);
     const insChange = db.prepare("INSERT INTO battery_changes (series, ts, per_day, life_days, from_pct, to_pct) VALUES (?, ?, ?, ?, ?, ?)");
@@ -771,7 +790,8 @@ const server = http.createServer(async (req, res) => {
     }
     {
       const wm = /^\/api\/webui\/(\d{1,20})$/.exec(url.pathname);
-      if (wm && req.method === "GET") return json(res, 200, { url: await webuiOf(wm[1]) });
+      if (wm && req.method === "GET") return json(res, 200, { url: await webuiOf(wm[1], 300e3) });
+      if (url.pathname === "/api/webui" && req.method === "GET") return json(res, 200, webuiKnown());
     }
     if (url.pathname === "/api/automations" && req.method === "GET") return json(res, 200, { automations: autos.list(), demo: DEMO });
     {
@@ -871,11 +891,13 @@ server.on("upgrade", (req, sock, head) => {
 // Not in demo mode, unless UPDATE_URL points somewhere else (the tests use a local stand-in).
 const UPDATE_URL = process.env.UPDATE_URL || (DEMO ? null : "https://api.github.com/repos/sp33dlink/Threadwatch/releases/latest");
 let update = null;                                  // { version, url } while a newer release exists
-const versionParts = v => String(v).replace(/^v/, "").split(".").map(n => parseInt(n, 10) || 0);
+const versionParts = v => String(v).replace(/^v/, "").split(/[-+]/)[0].split(".").map(n => parseInt(n, 10) || 0);
+const isPre = v => /-/.test(String(v));
+// a is newer than b; a pre-release (0.3.2-PRE-…) comes before its release (0.3.2)
 function isNewer(a, b) {
   const x = versionParts(a), y = versionParts(b);
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
-  return false;
+  return isPre(b) && !isPre(a);
 }
 async function checkUpdate() {
   if (!UPDATE_URL || !VERSION || config.updateCheck === false) { update = null; return; }
