@@ -1,4 +1,4 @@
-import { applyTheme, backend, defaultWsUrl, prefs, refreshStatus, savePrefs } from "./prefs.js";
+import { applyTheme, backend, prefs, refreshStatus, savePrefs } from "./prefs.js";
 import { S, nkey } from "./state.js";
 import { connect, send } from "./ws.js";
 import { A, endpoints, has, nodeName } from "./model.js";
@@ -173,7 +173,6 @@ document.addEventListener("click", async ev => {
     case "dataimportok": importData(); break;
     case "databack": openSettings(); break;
     case "resetvis": prefs.vis = {}; savePrefs(); toast("Endpoint visibility reset"); render(); break;
-    case "openDash": window.open(defaultWsUrl().replace(/^ws/, "http").replace(/\/ws$/, "/"), "_blank"); break;
   }
 });
 document.addEventListener("toggle", ev => {
