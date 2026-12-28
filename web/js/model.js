@@ -34,6 +34,9 @@ export function toHex(v, pad = 16) {
   }
   try { return BigInt(v).toString(16).toUpperCase().padStart(pad, "0"); } catch (e) { return null; }
 }
+export function ipv4FromB64(s) {
+  const b = b64ToBytes(s); return b && b.length === 4 ? [...b].join(".") : null;
+}
 export function ipv6FromB64(s) {
   const b = b64ToBytes(s); if (!b || b.length !== 16) return null;
   const parts = []; for (let i = 0; i < 16; i += 2) parts.push(((b[i] << 8) | b[i + 1]).toString(16));

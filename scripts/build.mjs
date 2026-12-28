@@ -51,6 +51,7 @@ export async function build(out = SRC("dist")) {
   };
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(out, name), text);
   fs.copyFileSync(SRC("LICENSE"), path.join(out, "LICENSE"));
+  fs.copyFileSync(SRC("demo/device-page.html"), path.join(out, "demo", "device-page.html"));
   return { out, files };
 }
 

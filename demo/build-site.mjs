@@ -40,6 +40,7 @@ try {
   fs.writeFileSync(path.join(out, "devices.js"), await minifyScript("demo/devices.js"));
   fs.writeFileSync(path.join(out, "backend.js"), await minifyScript("demo/web/backend.js"));
   fs.writeFileSync(path.join(out, "demo-data.js"), `window.DEMO_DATA = ${JSON.stringify(data)};\n`);
+  fs.copyFileSync(path.join(ROOT, "demo", "device-page.html"), path.join(out, "device.html"));   // the Shelly plug's "web interface"
   fs.writeFileSync(path.join(out, ".nojekyll"), "");
   console.log(`demo site in ${out} (${samples.length} samples, ${events.length} events)`);
 } finally { stack.stop(); }

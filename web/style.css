@@ -404,3 +404,5 @@ a.btn{color:inherit;text-decoration:none}
 .aurun li.bad,.small.bad{color:var(--bad)}
 @media (max-width:700px){.aubar{top:45px}.aubar .btn span{display:none}.aurow{gap:10px;padding:10px 12px}.auitem .sel{max-width:100%}.auf{flex-basis:100%}.autools{margin-left:auto}}
 @media (max-width:520px){.brand>span{display:none}header{gap:6px}.tabs button{padding:6px 6px;font-size:13px}}   /* logo only: room for the tabs */
+a.weblink{display:inline-flex;align-items:center;gap:4px;color:var(--accent);text-decoration:none} a.weblink:hover{text-decoration:underline}
+a.weblink .i{width:13px;height:13px;flex:none}

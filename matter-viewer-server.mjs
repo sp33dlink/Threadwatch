@@ -443,6 +443,54 @@ async function applySource(next) {
   clearTimeout(reconnectTimer); reconnectTimer = setTimeout(connectMatter, retry);
 }
 
+/* ---------- device web interfaces (link in the device panel) ---------- */
+// Many Wi-Fi and some Thread devices (e.g. Shelly) have a web interface on port 80. The addresses come from the
+// device's General Diagnostics (0/51/0); the first one that answers over HTTP becomes the link. Link-local, Thread
+// mesh-local and RLOC/ALOC addresses are skipped: a browser on the network can't reach them.
+// The demo's simulated devices answer on the simulated Matter server's port.
+const WEBUI_PORT = DEMO ? Number(new URL(MATTER_WS).port) : 80;
+const webuiCache = new Map();          // nodeKey -> {key, url, ts}
+const fld = (o, id, ...names) => o == null ? undefined : o[id] ?? names.map(n => o[n]).find(v => v !== undefined);
+const b64 = v => { try { return typeof v === "string" ? Buffer.from(v, "base64") : null; } catch { return null; } };
+function webuiCandidates(n) {
+  const a = n?.attributes || {}, ifs = Array.isArray(a["0/51/0"]) ? a["0/51/0"] : [];
+  const ml = b64(a["0/53/5"]), mlHex = ml && ml.length >= 8 ? ml.subarray(0, 8).toString("hex") : null;
+  const v4 = [], v6 = [];
+  for (const i of ifs) {
+    if (fld(i, "1", "isOperational") === false) continue;
+    for (const s of fld(i, "5", "iPv4Addresses", "IPv4Addresses") || []) {
+      const b = b64(s); if (b?.length === 4 && (DEMO || b[0] !== 127) && b[0] !== 0 && !(b[0] === 169 && b[1] === 254)) v4.push([...b].join("."));
+    }
+    for (const s of fld(i, "6", "iPv6Addresses", "IPv6Addresses") || []) {
+      const b = b64(s); if (b?.length !== 16) continue;
+      const h = b.toString("hex");
+      if ((b[0] === 0xfe && (b[1] & 0xc0) === 0x80) || h === "0".repeat(31) + "1") continue;      // link-local, loopback
+      if (mlHex && h.startsWith(mlHex)) continue;                                                  // Thread mesh-local
+      if (h.slice(16, 28) === "000000fffe00") continue;                                           // RLOC/ALOC
+      v6.push(`[${h.match(/.{4}/g).map(x => x.replace(/^0+(?=.)/, "")).join(":").replace(/(^|:)0(:0)+(:|$)/, "::")}]`);
+    }
+  }
+  return [...new Set([...v4, ...v6])].slice(0, 6);
+}
+async function probeWebui(host) {
+  const url = `http://${host}${WEBUI_PORT === 80 ? "" : ":" + WEBUI_PORT}/`;
+  try {
+    const r = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(2500) });
+    r.body?.cancel().catch(() => {});
+    return r.status < 500 ? url : null;
+  } catch { return null; }
+}
+async function webuiOf(k) {
+  const n = nodes.get(k); if (!n) return null;
+  const hosts = webuiCandidates(n), key = hosts.join(" "), c = webuiCache.get(k);
+  if (c && c.key === key && Date.now() - c.ts < (c.url ? 600e3 : 120e3)) return c.url;
+  // all at once, but the first answer in candidate order wins (IPv4 first) without waiting for later ones
+  const probes = hosts.map(probeWebui);
+  let url = null; for (const p of probes) if ((url = await p)) break;
+  webuiCache.set(k, { key, url, ts: Date.now() });
+  return url;
+}
+
 /* ---------- export, import, delete (Settings → Data) ---------- */
 // Everything tied to the device numbers of a Matter server, so it can be kept apart when switching servers.
 // Not included: the Matter server choice and the --lan password.
@@ -720,6 +768,10 @@ const server = http.createServer(async (req, res) => {
       if (shorter) prune();
       for (const s of tracked()) if (!before.has(s)) { lastRec.delete(s); const v = currentValue(s); if (v !== undefined) record(s, v); }
       return json(res, 200, { ok: true });
+    }
+    {
+      const wm = /^\/api\/webui\/(\d{1,20})$/.exec(url.pathname);
+      if (wm && req.method === "GET") return json(res, 200, { url: await webuiOf(wm[1]) });
     }
     if (url.pathname === "/api/automations" && req.method === "GET") return json(res, 200, { automations: autos.list(), demo: DEMO });
     {

@@ -61,7 +61,7 @@ cd Threadwatch
 node matter-viewer-server.mjs --demo
 ```
 
-Open http://localhost:5581. You get 13 simulated devices with a week of history, an offline device, a weak Thread link and a battery running low. A **Demo** chip in the header reminds you. Everything you change goes to a throwaway database that is deleted when you stop the server.
+Open http://localhost:5581. You get 14 simulated devices with a week of history, an offline device, a weak Thread link and a battery running low. A **Demo** chip in the header reminds you. Everything you change goes to a throwaway database that is deleted when you stop the server.
 
 ### Option 1: with its own Matter server (Node.js)
 

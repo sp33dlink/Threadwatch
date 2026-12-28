@@ -80,6 +80,8 @@
     if (u.origin !== location.origin || i < 0) return realFetch(input, init);
     const route = u.pathname.slice(i + 4), method = (init.method || "GET").toUpperCase();
     const am = /^\/automations\/([\w-]+)(\/(run|stop|runs))?$/.exec(route);
+    const wm = /^\/webui\/(\d+)$/.exec(route);       // the demo device that reports an IPv4 address has a "web interface"
+    if (wm) return json({ url: (attrs.get(wm[1])?.["0/51/0"] || []).some(i => i["5"]) ? new URL("device.html", location.href).href : null });
     if (route === "/automations") return json({ automations: [...automations.values()], demo: "web" });
     if (am && am[3] === "runs") return json([]);
     if (am && am[3]) return json({ error: "Automations run in the companion server, not in this browser demo." }, 409);
