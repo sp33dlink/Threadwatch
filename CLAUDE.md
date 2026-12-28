@@ -99,6 +99,7 @@ A page on 5591 therefore always talks to the demo devices.
   - API: `GET /api/automations` (with each one's `state`: running, last run, last skip), `PUT|DELETE /api/automations/:id`, `POST …/:id/run` (Run now: skips the conditions), `POST …/:id/stop`, `GET …/:id/runs`.
   - The view rebuilds only on purpose (`AU.dirty` / `rerender()`); device updates refresh only the `data-live` elements (live values, formula previews), so typing is never interrupted. `main.dataset.view` tells `render()` what is showing.
   - The browser-only demo stores automations in memory and doesn't run them. The simulated Matter server sends device changes to every connection (`_broadcast`), like a real one, so the page sees what the helper's automations do.
+- **Web interface link** (device panel → Network): `GET /api/webui/:node` → `{url}`. The helper tries `http://<address>/` for the addresses in the device's `0/51/0` (IPv4 first, then IPv6; link-local, Thread mesh-local from `0/53/5` and RLOC/ALOC skipped), all at once, 2.5 s each; any answer below 500 counts. Cached 10 min (none found: 2 min), only asked when the panel opens. In demo mode the Shelly plug (node 14, IPv4 127.0.0.1) answers on the simulated Matter server's port with `demo/device-page.html`; the browser-only demo links to a copy (`device.html`).
 - **Database migrations:**
   - Append a new step to `MIGRATIONS` in `matter-viewer-server.mjs`. Never edit or reorder old steps.
   - The database tracks its version in `PRAGMA user_version`.

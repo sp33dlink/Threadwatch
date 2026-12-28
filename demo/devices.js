@@ -11,9 +11,9 @@
       "0/29/0": [{ "0": 22, "1": 1 }], "0/29/1": [29, 31, 40, 48, 49, 51, 53, 60, 62, 63],
       "0/40/1": o.vendor, "0/40/3": o.product, "0/40/5": o.label || "", "0/40/10": o.fw || "1.2.3", "0/40/15": "SN" + id * 1111,
       "0/49/65532": o.wifi ? 1 : 2,
-      "0/51/0": [{ "0": o.wifi ? "wlan0" : "thread0", "1": true, "4": hexToB64(o.ext || "0011223344556677"), "6": [hexToB64("fdfbea365fa100010000000000000" + id.toString().padStart(3, "0"))], "7": o.wifi ? 1 : 4 }],
+      "0/51/0": [{ "0": o.wifi ? "wlan0" : "thread0", "1": true, "4": hexToB64(o.ext || "0011223344556677"), "6": [hexToB64("fdfbea365fa100010000000000000" + id.toString().padStart(3, "0"))], "7": o.wifi ? 1 : 4, ...(o.ip ? { "5": [hexToB64(o.ip.split(".").map(x => Number(x).toString(16).padStart(2, "0")).join(""))] } : {}) }],
     };
-    if (!o.wifi) { a["0/53/0"] = 15; a["0/53/1"] = o.role; a["0/53/2"] = "MyHome-Thread"; a["0/53/64"] = 0x400 * id; if (o.nb) a["0/53/7"] = o.nb; if (o.rt) a["0/53/8"] = o.rt; }
+    if (!o.wifi) { a["0/53/0"] = 15; a["0/53/1"] = o.role; a["0/53/2"] = "MyHome-Thread"; a["0/53/5"] = hexToB64("fdfbea365fa10001"); a["0/53/64"] = 0x400 * id; if (o.nb) a["0/53/7"] = o.nb; if (o.rt) a["0/53/8"] = o.rt; }
     else a["0/54/4"] = -58;
     Object.assign(a, o.attrs);
     return { node_id: id, date_commissioned: "2026-11-30T15:20:00", last_interview: "2026-11-30T15:21:00", interview_version: 6, available: o.available !== false, is_bridge: false, attributes: a, attribute_subscriptions: [] };
@@ -60,6 +60,9 @@
       attrs: { ...wired(0), "1/29/0": [{ "0": 514, "1": 1 }], "1/29/1": [6, 258], "1/6/0": false, "1/258/14": 0, "1/258/65532": 5 } }),
     node(13, { vendor: "Eve Systems", product: "Eve MotionBlinds", label: "Living room blind", ext: "DCBADCBADCBADCBA", role: 5,
       attrs: { ...wired(0), "1/29/0": [{ "0": 514, "1": 1 }], "1/29/1": [6, 258], "1/6/0": false, "1/258/14": 0, "1/258/65532": 5 } }),
+    // has a web interface: the simulated Matter server answers for it (demo/matter-demo.mjs)
+    node(14, { vendor: "Shelly", product: "Plug S Gen3", label: "Desk lamp plug", wifi: true, ip: "127.0.0.1",
+      attrs: { ...wired(0), "1/29/0": [{ "0": 266, "1": 1 }], "1/29/1": [3, 6], "1/6/0": true, "1/3/0": 0 } }),
   ];
   const ser = o => JSON.stringify(o).replace(/"BIG:(\d+)"/g, "$1");
   class DemoWS {

@@ -9,7 +9,7 @@ import { launch, findChrome } from "./cdp.mjs";
 
 let failures = 0;
 const check = (name, ok, detail = "") => { console.log(`${ok ? "✓" : "✗"} ${name}${ok ? "" : "  " + detail}`); if (!ok) failures++; };
-const DEMO_DEVICES = 13;
+const DEMO_DEVICES = 14;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // stand-in for GitHub's "latest release" answer, so the update check can be tested offline
@@ -82,6 +82,13 @@ try {
     const imp = await post("/api/data/import", file), ij = await imp.json();
     const back = await (await fetch(base + "/api/data/export")).json();
     check("import restores everything", imp.status === 200 && ij.samples === d.samples.length && back.samples.length >= d.samples.length && back.events.length === d.events.length && JSON.stringify(back.config.groups) === JSON.stringify(d.config.groups) && JSON.stringify(back.automations) === JSON.stringify(d.automations), JSON.stringify(ij));
+  }
+  {
+    const shelly = await (await fetch(base + "/api/webui/14")).json(), thread = await (await fetch(base + "/api/webui/1")).json();
+    const page = shelly.url ? await (await fetch(shelly.url)).text() : "";
+    check("a device's web interface is found", /^http:\/\/127\.0\.0\.1:\d+\/$/.test(shelly.url || "") && page.includes("web interface"), JSON.stringify(shelly));
+    check("… mesh-local Thread addresses aren't tried", thread.url === null, JSON.stringify(thread));
+    check("… unknown devices have none", (await (await fetch(base + "/api/webui/999")).json()).url === null);
   }
   check("demo mode keeps its Matter server", (await fetch(base + "/api/matter", { method: "PUT", headers: { origin: base }, body: '{"mode":"integrated"}' })).status === 409);
 

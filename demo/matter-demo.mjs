@@ -25,7 +25,12 @@ function sendFrame(sock, text) {
   else { header = Buffer.alloc(10); header[0] = 0x81; header[1] = 127; header.writeBigUInt64BE(BigInt(payload.length), 2); }
   sock.write(Buffer.concat([header, payload]));
 }
-const server = http.createServer((q, r) => { r.writeHead(404); r.end(); });
+// "/" stands in for the web interface of the demo device that reports 127.0.0.1 (the Shelly plug)
+const DEVICE_PAGE = fs.readFileSync(new URL("./device-page.html", import.meta.url));
+const server = http.createServer((q, r) => {
+  if (q.method === "GET" && q.url === "/") { r.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return r.end(DEVICE_PAGE); }
+  r.writeHead(404); r.end();
+});
 server.on("upgrade", (req, sock) => {
   const key = req.headers["sec-websocket-key"];
   const accept = crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
