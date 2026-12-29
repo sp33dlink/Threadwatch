@@ -186,6 +186,15 @@ select.sel,input.txt,textarea{border:1px solid var(--line);background:var(--pane
 .seg button:last-child{border-right:0}
 .seg button:hover{background:var(--panel2)}
 .seg button.act{background:var(--accent-soft);color:var(--accent)}
+/* disabled controls: no hover feedback, no pointer */
+.btn:disabled:hover{border-color:var(--line)}
+.seg button:disabled{opacity:.5;cursor:default}
+.seg button:disabled:hover{background:var(--panel)}
+.iconbtn:disabled{opacity:.4;cursor:default} .iconbtn:disabled:hover{background:transparent;color:var(--muted)}
+select:disabled,input:disabled,.sw:disabled{cursor:default}
+/* offline device in the panel: controls grey and faded alike, like offline cards */
+.ep.offline .ctl{opacity:.38;filter:grayscale(1)}
+.ep.offline .ctl :disabled{opacity:1}
 details.raw{border-top:1px solid var(--line)}
 details.raw>summary{cursor:pointer;padding:9px 13px;color:var(--muted);font-size:12.5px;list-style:none;display:flex;align-items:center;gap:6px}
 details.raw>summary::-webkit-details-marker{display:none}
