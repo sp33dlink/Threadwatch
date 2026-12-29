@@ -147,7 +147,7 @@ function endpointHtml(n, ep, visible) {
   if (readOnly.length) parts.push(`<div class="readings">${readOnly.map(r => `<div><div class="small muted">${esc(r.label)}${dashBtn(k, ep, r.label)}${r.series ? histBtn(r.series, nodeName(n) + " · " + r.label) : ""}</div><div class="reading"><span class="big" ${r.cls ? `style="color:var(--${r.cls})"` : ""}>${esc(r.value)}</span><span class="muted">${esc(r.unit)}</span></div></div>`).join("")}</div>`);
   for (const r of readOnly) if (r.series && prefs.tracked[r.series]) parts.push(chartBlock(r.series, r.label, HIST[r.series.split("/").slice(2).join("/")].unit));
   for (const c of d.ctrls) {
-    if (c.k === "onoff") parts.push(`<div class="ctl"><span class="lbl">Power</span><button class="sw ${c.on ? "on" : ""} ${S.busy.has(`${k}/${ep}/toggle`) ? "busy" : ""}" ${S.busy.has(`${k}/${ep}/toggle`) ? "disabled aria-busy=\"true\"" : ""} data-act="toggle" data-n="${k}" data-ep="${ep}" ${dis}></button><span class="spacer"></span><div class="seg"><button data-act="cmd" data-n="${k}" data-ep="${ep}" data-cl="6" data-c="On" ${dis}>On</button><button data-act="cmd" data-n="${k}" data-ep="${ep}" data-cl="6" data-c="Off" ${dis}>Off</button></div></div>`);
+    if (c.k === "onoff") parts.push(`<div class="ctl"><span class="lbl">Power</span><button class="sw ${c.on ? "on" : ""} ${S.busy.has(`${k}/${ep}/toggle`) ? "busy" : ""}" ${S.busy.has(`${k}/${ep}/toggle`) ? "disabled aria-busy=\"true\"" : ""} data-act="toggle" data-n="${k}" data-ep="${ep}" ${dis}></button></div>`);
     if (c.k === "level") parts.push(`<div class="ctl"><span class="lbl">Brightness${dashBtn(k, ep, "Level")}</span><input class="grow" type="range" min="${c.mn}" max="${c.mx}" value="${c.lv}" data-act="level" data-n="${k}" data-ep="${ep}" ${dis}><span class="val">${c.pct}%</span></div>`);
     if (c.k === "ct") parts.push(`<div class="ctl"><span class="lbl">Color temp${ctrlKinds.has("color") ? "" : dashBtn(k, ep, "Color temp")}</span>${ctSliderHtml(`data-act="ct" data-n="${k}" data-ep="${ep}" ${dis}`, c.mn, c.mx, c.m)}</div>`);
     if (c.k === "color") parts.push(`<div class="ctl"><span class="lbl">Color${dashBtn(k, ep, "Color")}</span><button class="colorbtn" data-act="colorpick" data-n="${k}" data-ep="${ep}" ${dis} style="background:${colorCss(c.c)}" title="Choose a color" aria-label="Choose a color"></button><span class="small muted">${esc(colorName(c.c))}</span></div>`);
@@ -176,7 +176,7 @@ function endpointHtml(n, ep, visible) {
   const rk = `${k}/${ep}`;
   const cat = categoryFor(n, ep);
   const dts = deviceTypes(n, ep).map(t => DT[t] || "0x" + t.toString(16)).join(", ");
-  return `<div class="ep">
+  return `<div class="ep${offline ? " offline" : ""}">
     <div class="ephead">
       <div class="ico" style="width:32px;height:32px">${icon(cat)}</div>
       <div style="flex:1;min-width:0"><div class="t">${esc(epTitle(n, ep))}</div><div class="small muted">Endpoint ${ep}${dts ? " · " + esc(dts) : ""}</div></div>
