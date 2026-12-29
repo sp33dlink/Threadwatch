@@ -141,17 +141,17 @@ export function groupCardHtml(g) {
 }
 export function groupDrawerHtml(g) {
   const st = groupState(g), id = g.id, sum = groupSummary(st);
-  const ctrls = [];
+  const ctrls = [], off = st.members.length > 0 && st.offline >= st.members.length, dis = off ? "disabled" : "";
   if (st.covers.length) {
-    ctrls.push(`<div class="ctl"><span class="lbl">Position</span><div class="seg"><button data-act="gcover" data-g="${id}" data-c="UpOrOpen">Open all</button><button data-act="gcover" data-g="${id}" data-c="StopMotion">Stop</button><button data-act="gcover" data-g="${id}" data-c="DownOrClose">Close all</button></div></div>`);
-    ctrls.push(`<div class="ctl"><span class="lbl">Open %</span><input class="grow" type="range" min="0" max="100" value="${st.closed == null ? 0 : 100 - st.closed}" data-act="gcoverpos" data-g="${id}"><span class="val">${st.closed == null ? "—" : 100 - st.closed + "%"}</span></div>`);
+    ctrls.push(`<div class="ctl"><span class="lbl">Position</span><div class="seg"><button data-act="gcover" data-g="${id}" data-c="UpOrOpen" ${dis}>Open all</button><button data-act="gcover" data-g="${id}" data-c="StopMotion" ${dis}>Stop</button><button data-act="gcover" data-g="${id}" data-c="DownOrClose" ${dis}>Close all</button></div></div>`);
+    ctrls.push(`<div class="ctl"><span class="lbl">Open %</span><input class="grow" type="range" min="0" max="100" value="${st.closed == null ? 0 : 100 - st.closed}" data-act="gcoverpos" data-g="${id}" ${dis}><span class="val">${st.closed == null ? "—" : 100 - st.closed + "%"}</span></div>`);
   }
   if (st.lights.length) {
-    ctrls.push(`<div class="ctl"><span class="lbl">Power</span><button class="sw ${st.on ? "on" : ""} ${S.busy.has(`g:${id}/toggle`) ? "busy" : ""}" ${S.busy.has(`g:${id}/toggle`) ? "disabled aria-busy=\"true\"" : ""} data-act="gtoggle" data-g="${id}"></button><span class="spacer"></span><div class="seg"><button data-act="gon" data-g="${id}">All on</button><button data-act="goff" data-g="${id}">All off</button></div></div>`);
-    if (st.hasLevel) ctrls.push(`<div class="ctl"><span class="lbl">Brightness</span><input class="grow" type="range" min="1" max="254" value="${st.level ?? 127}" data-act="glevel" data-g="${id}"><span class="val">${st.level != null ? Math.round(st.level / 254 * 100) + "%" : "—"}</span></div>`);
-    if (st.hasCt) ctrls.push(`<div class="ctl"><span class="lbl">Color temp</span>${ctSliderHtml(`data-act="gct" data-g="${id}"`, st.ctMin, st.ctMax, st.ct)}</div>`);
+    ctrls.push(`<div class="ctl"><span class="lbl">Power</span><button class="sw ${st.on ? "on" : ""} ${S.busy.has(`g:${id}/toggle`) ? "busy" : ""}" ${S.busy.has(`g:${id}/toggle`) ? "disabled aria-busy=\"true\"" : ""} data-act="gtoggle" data-g="${id}" ${dis}></button></div>`);
+    if (st.hasLevel) ctrls.push(`<div class="ctl"><span class="lbl">Brightness</span><input class="grow" type="range" min="1" max="254" value="${st.level ?? 127}" data-act="glevel" data-g="${id}" ${dis}><span class="val">${st.level != null ? Math.round(st.level / 254 * 100) + "%" : "—"}</span></div>`);
+    if (st.hasCt) ctrls.push(`<div class="ctl"><span class="lbl">Color temp</span>${ctSliderHtml(`data-act="gct" data-g="${id}" ${dis}`, st.ctMin, st.ctMax, st.ct)}</div>`);
     if (st.hasColor) { const cols = groupColorLights(st).map(m => lightColor(m.n, m.ep)), one = cols.length && cols.every(c => sameColor(c, cols[0]));
-      ctrls.push(`<div class="ctl"><span class="lbl">Color</span><button class="colorbtn" data-act="gcolorpick" data-g="${id}" style="background:${swatchBg(cols)}" title="Choose colors" aria-label="Choose colors"></button><span class="small muted">${one ? esc(colorName(cols[0])) : cols.some(Boolean) ? "Mixed" : ""}</span></div>`); }
+      ctrls.push(`<div class="ctl"><span class="lbl">Color</span><button class="colorbtn" data-act="gcolorpick" data-g="${id}" ${dis} style="background:${swatchBg(cols)}" title="Choose colors" aria-label="Choose colors"></button><span class="small muted">${one ? esc(colorName(cols[0])) : cols.some(Boolean) ? "Mixed" : ""}</span></div>`); }
   }
   if (!ctrls.length) ctrls.push(`<div class="small muted">These devices have no shared controls.</div>`);
   const inGroup = new Set(g.members);
@@ -185,7 +185,7 @@ export function groupDrawerHtml(g) {
     <div class="dbody">
       <div class="box inlinesel"><label>Room</label>${roomSelectHtml(g.room, `data-act="groom" data-g="${id}"`)}
         <label style="margin-left:6px;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" data-act="gcollapse" data-g="${id}" ${g.collapse !== false ? "checked" : ""}> Hide members on the dashboard</label></div>
-      <div class="ep"><div class="epbody" style="padding-top:13px">${ctrls.join("")}</div></div>
+      <div class="ep${off ? " offline" : ""}"><div class="epbody" style="padding-top:13px">${ctrls.join("")}</div></div>
       <div class="box"><h3>Members${st.mixed ? `<span class="spacer"></span><span class="small" style="color:var(--warn);font-weight:550">not all the same</span>` : ""}</h3>${rows}
         ${candidates.length ? `<div class="row" style="margin-top:10px"><select class="sel" data-act="gadd" data-g="${id}"><option value="">+ Add a device…</option>${candidates.map(c => `<option value="${c.key}">${esc(nodeName(c.n))}${endpoints(c.n).filter(e => epVisible(c.n, e)).length > 1 ? " · " + esc(epTitle(c.n, c.ep)) : ""}${groupOfMember(c.key) ? " (in " + esc(groupOfMember(c.key).name) + ")" : ""}</option>`).join("")}</select></div>` : ""}
         <p class="small muted" style="margin:10px 0 0">The group lives in this viewer only. Commands are sent to every member at the same time.</p>
