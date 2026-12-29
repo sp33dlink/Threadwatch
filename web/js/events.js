@@ -64,8 +64,6 @@ document.addEventListener("click", async ev => {
       <pre class="mono" style="background:var(--panel2);padding:10px;border-radius:8px;white-space:pre-wrap">node matter-viewer-server.mjs --matter</pre>
       <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn primary" data-act="modalclose">OK</button></div>`); break;
     case "gtoggle": { const g = groupById(t.dataset.g); if (g) await groupPower(g, !groupState(g).on); break; }
-    case "gon": { const g = groupById(t.dataset.g); if (g) await groupPower(g, true); break; }
-    case "goff": { const g = groupById(t.dataset.g); if (g) await groupPower(g, false); break; }
     case "grename": { const g = groupById(t.dataset.g); const v = g && await askText("Group name", g.name); if (v && v.trim()) { g.name = v.trim(); savePrefs(); render(); renderDrawer(); } break; }
     case "gdelete": {
       const key = "gdel:" + t.dataset.g;
